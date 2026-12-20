@@ -2,7 +2,7 @@
 
 Usage:
     seamproof fix <file-or-folder> --out <dir> [--score-only]
-                  [--no-detrend] [--band N]
+                  [--no-detrend] [--band N] [--flip-normal-y]
 
 A folder is treated as one or more PBR sets: files whose names share a
 base name and differ only by a map suffix (``_albedo``, ``_normal``,
@@ -160,6 +160,7 @@ def process(
     score_only: bool = False,
     use_detrend: bool = True,
     band: int | None = None,
+    flip_normal_y: bool = False,
     log=print,
 ) -> int:
     groups, warnings = collect_inputs(target)
@@ -208,7 +209,7 @@ def process(
                 repaint = core.band_delta(arr, geom)
                 # An unlabelled 16-bit grayscale image is a data map by default.
                 detrend = use_detrend and not (mode == "I;16" and mtype == "single")
-                fixed = core.fix_array(arr, mtype, geom, use_detrend=detrend)
+                fixed = core.fix_array(arr, mtype, geom, use_detrend=detrend, flip_normal_y=flip_normal_y)
             after = core.seam_score(fixed)
             tiled = core.tiled_score(fixed)
             extra = f", band repaint {repaint:.1f}" if repaint is not None and repaint > 25.0 else ""
@@ -233,6 +234,7 @@ def build_parser() -> argparse.ArgumentParser:
     fix.add_argument("--score-only", action="store_true", help="measure seam scores, write nothing")
     fix.add_argument("--no-detrend", action="store_true", help="skip the vignette/gradient detrend pass")
     fix.add_argument("--band", type=int, default=None, help="blend band width in pixels (default: 1/8 of the smaller side)")
+    fix.add_argument("--flip-normal-y", action="store_true", help="normal maps are DirectX (Y-): flip the green channel before blending and back after, so the output stays Y-")
     return parser
 
 
@@ -249,6 +251,7 @@ def main(argv: list[str] | None = None) -> int:
                 score_only=args.score_only,
                 use_detrend=not args.no_detrend,
                 band=args.band,
+                flip_normal_y=args.flip_normal_y,
             )
     except UserError as exc:
         print(f"error: {exc}", file=sys.stderr)

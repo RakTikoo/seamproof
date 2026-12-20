@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "seamproof"
-version = "0.1.0"
+version = "0.1.1"
 description = "Make textures tile seamlessly - a whole PBR set at a time, with one shared fix and a measured seam score."
 readme = "README.md"
 license = { text = "MIT" }

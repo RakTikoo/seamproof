@@ -128,6 +128,114 @@ class TestRegistration(unittest.TestCase):
         self.assertLess(float(np.percentile(ang, 95)), 10.0)
 
 
+class TestFlipNormalY(unittest.TestCase):
+    """--flip-normal-y: DirectX (Y-) normal maps (issue #1)."""
+
+    def setUp(self):
+        self.geom = core.blend_geometry(H, W)
+        self.normal = core.normal_from_height(blob_height()[:, :, None], strength=2.0)
+
+    @staticmethod
+    def _dx(arr: np.ndarray) -> np.ndarray:
+        """The DirectX (Y-) version of a normal map: green inverted."""
+        out = arr.copy()
+        out[:, :, 1] = 255.0 - out[:, :, 1]
+        return out
+
+    def test_dx_map_with_flag_matches_gl_map_without(self):
+        # The issue's worked example, at core level: fixing the DX map
+        # with the flag must give (within rounding) the green-inversion
+        # of fixing the GL map with no flag.
+        gl_fixed = core.fix_array(self.normal, "normal", self.geom)
+        dx_fixed = core.fix_array(self._dx(self.normal), "normal", self.geom, flip_normal_y=True)
+        self.assertTrue(np.allclose(dx_fixed, self._dx(gl_fixed), atol=1e-6))
+        self.assertTrue(np.allclose(self._dx(dx_fixed), gl_fixed, atol=1e-6))
+
+    def test_flag_leaves_other_map_types_unchanged(self):
+        height = blob_height()[:, :, None]
+        albedo = np.clip(np.concatenate([height] * 3, axis=2), 0, 255)
+        for arr, mtype in ((albedo, "albedo"), (height, "height"), (height, "roughness")):
+            plain = core.fix_array(arr, mtype, self.geom)
+            flagged = core.fix_array(arr, mtype, self.geom, flip_normal_y=True)
+            self.assertTrue(np.array_equal(plain, flagged), mtype)
+
+    def test_flag_preserves_dx_result_and_stays_unit_length(self):
+        # Every step of the pipeline (blend weights, re-normalisation)
+        # commutes with green inversion - REVIEW.md section 8 measured
+        # the deviation at ~1e-13 - so a DX map was already blended in
+        # its own convention.  The flag's flip-in / flip-out must
+        # therefore reproduce the unflagged result exactly (within
+        # rounding): this pins the guarantee so a future asymmetric
+        # blend step cannot silently break DirectX sets.
+        dx = self._dx(self.normal)
+        plain = core.fix_array(dx, "normal", self.geom)
+        flagged = core.fix_array(dx, "normal", self.geom, flip_normal_y=True)
+        self.assertTrue(np.allclose(plain, flagged, atol=1e-6))
+        v = flagged / 127.5 - 1.0
+        norms = np.linalg.norm(v, axis=2)
+        self.assertTrue(np.allclose(norms, 1.0, atol=0.01))
+
+    def test_dx_set_stays_registered_after_flagged_fix(self):
+        height = blob_height()
+        geom = core.blend_geometry(H, W)
+        fixed_h = core.fix_array(height[:, :, None], "height", geom)
+        fixed_dx = core.fix_array(self._dx(self.normal), "normal", geom, flip_normal_y=True)
+        # The output stays Y-, so flip it back to GL before comparing
+        # with the normal recomputed from the fixed height.
+        fixed_n = self._dx(fixed_dx)
+        recomputed = core.normal_from_height(fixed_h, strength=2.0)
+
+        def unit(rgb):
+            v = rgb / 127.5 - 1.0
+            return v / np.linalg.norm(v, axis=2, keepdims=True)
+
+        cosang = np.clip(np.sum(unit(recomputed) * unit(fixed_n), axis=2), -1, 1)
+        ang = np.degrees(np.arccos(cosang))
+        self.assertLess(float(ang.mean()), 3.0)
+        self.assertLess(float(np.percentile(ang, 95)), 10.0)
+
+    def test_cli_flag_flips_only_the_normal_map(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            height = blob_height()
+            albedo = np.stack([height] * 3, axis=2)
+
+            def write_set(folder: Path, normal: np.ndarray) -> None:
+                folder.mkdir(parents=True)
+                save_png(folder / "rock_albedo.png", albedo)
+                save_png(folder / "rock_height.png", height)
+                save_png(folder / "rock_normal.png", normal)
+
+            gl_in, dx_in = root / "gl", root / "dx"
+            write_set(gl_in, self.normal)
+            write_set(dx_in, self._dx(self.normal))
+            gl_out, dx_out, dx_plain_out = root / "gl_out", root / "dx_out", root / "dx_plain_out"
+            quiet = lambda *_: None
+            self.assertEqual(cli.process(gl_in, gl_out, log=quiet), 0)
+            self.assertEqual(cli.process(dx_in, dx_out, flip_normal_y=True, log=quiet), 0)
+            self.assertEqual(cli.process(dx_in, dx_plain_out, log=quiet), 0)
+
+            def load(folder: Path, name: str) -> np.ndarray:
+                with Image.open(folder / name) as img:
+                    return np.asarray(img).astype(np.float64)
+
+            # Non-normal outputs are byte-identical between the runs.
+            for name in ("rock_albedo.png", "rock_height.png"):
+                self.assertEqual((gl_out / name).read_bytes(), (dx_out / name).read_bytes(), name)
+            # The worked example end to end: the DX set fixed with the
+            # flag is the GL fix expressed in Y- (its green channel
+            # inverted), within PNG rounding - the same map, kept in
+            # the set's own convention.
+            expected = load(gl_out, "rock_normal.png")
+            expected[:, :, 1] = 255.0 - expected[:, :, 1]
+            self.assertTrue(np.allclose(load(dx_out, "rock_normal.png"), expected, atol=1.0))
+            # And the flag's flip-in / flip-out preserves the DX result
+            # the unflagged run already produced (the section-8 symmetry).
+            self.assertTrue(
+                np.allclose(load(dx_out, "rock_normal.png"), load(dx_plain_out, "rock_normal.png"), atol=1.0)
+            )
+
+
 class TestNames(unittest.TestCase):
     def test_parse_map_name(self):
         self.assertEqual(cli.parse_map_name("rock_albedo.png"), ("rock", "albedo"))

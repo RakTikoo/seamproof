@@ -33,7 +33,7 @@ Measure one texture without writing anything:
 seamproof fix textures/ground_albedo.png --score-only
 ```
 
-Files that share a base name and differ only by a map suffix (`_albedo`, `_normal`, `_roughness`, `_height`, `_metallic`, and similar) form one set; a file with no known suffix is a standalone colour image. All maps in a set must be the same size. Useful flags: `--no-detrend` skips the gradient removal on colour maps; `--band N` sets the blend band width in pixels (default: 1/8 of the smaller side).
+Files that share a base name and differ only by a map suffix (`_albedo`, `_normal`, `_roughness`, `_height`, `_metallic`, and similar) form one set; a file with no known suffix is a standalone colour image. All maps in a set must be the same size. Useful flags: `--no-detrend` skips the gradient removal on colour maps; `--band N` sets the blend band width in pixels (default: 1/8 of the smaller side); `--flip-normal-y` declares the set's normal maps DirectX (Y−) instead of OpenGL (Y+) — the green channel is flipped before the blend and back after, so the output stays Y−.
 
 ## Reading the results
 
@@ -47,4 +47,4 @@ Exit codes: `0` means the run completed — it does not mean every texture score
 - Strong, unique content crossing an edge (a face, a trunk, a logo) cannot be hidden by the blend; expect a mediocre score and a high band repaint, not a clean fix.
 - The mirror cross-fade can leave faint symmetric "ghost" shapes inside the blend band on busy textures; the band repaint number is the warning light.
 - Detrend flattens all low frequency in a colour map, including deliberate broad shading. Use `--no-detrend` to keep an intentional gradient (the seam score will show what that costs).
-- Formats: 8-bit PNG/JPEG/TGA/BMP/WebP/TIFF and 16-bit grayscale PNG without transparency (an unlabelled 16-bit grayscale image is treated as a data map and skips detrend). Other high-bit-depth images produce an error. Alpha channels pass through unchanged — alpha seams are not fixed. Normal maps are assumed tangent-space OpenGL (Y+); a DirectX (Y−) map's green channel is not flipped for you.
+- Formats: 8-bit PNG/JPEG/TGA/BMP/WebP/TIFF and 16-bit grayscale PNG without transparency (an unlabelled 16-bit grayscale image is treated as a data map and skips detrend). Other high-bit-depth images produce an error. Alpha channels pass through unchanged — alpha seams are not fixed. Normal maps are assumed tangent-space OpenGL (Y+) unless `--flip-normal-y` is passed for a DirectX (Y−) set, in which case the green channel is flipped before blending and flipped back after, so the output stays Y−.

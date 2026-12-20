@@ -227,6 +227,19 @@ def detrend(arr: np.ndarray, sigma: float | None = None) -> np.ndarray:
 # ---------------------------------------------------------------------------
 
 
+def _flip_green(arr: np.ndarray) -> np.ndarray:
+    """Return a copy with the green channel inverted (``255 - g``).
+
+    The green channel stores ``(y + 1) * 127.5``, so inverting the stored
+    value is exactly ``y -> -y`` in decoded tangent space: this moves a
+    normal map between the OpenGL (Y+) and DirectX (Y-) conventions.
+    """
+    out = _as_float(arr).copy()
+    if out.shape[2] >= 2:
+        out[:, :, 1] = 255.0 - out[:, :, 1]
+    return out
+
+
 def renormalize_normals(arr: np.ndarray) -> np.ndarray:
     """Re-normalise a tangent-space normal map (RGB, OpenGL Y+) to unit length.
 
@@ -275,6 +288,7 @@ def fix_array(
     map_type: str,
     geom: dict,
     use_detrend: bool = True,
+    flip_normal_y: bool = False,
 ) -> np.ndarray:
     """Fix one map with the shared geometry.
 
@@ -282,12 +296,22 @@ def fix_array(
     * data maps (normal / roughness / height / other): blend only, so a
       set's derived maps are never pulled out of register by a
       per-map illumination change;
-    * normal maps are re-normalised to unit length after blending.
+    * normal maps are re-normalised to unit length after blending;
+    * with ``flip_normal_y``, a normal map in the DirectX (Y-)
+      convention is flipped to OpenGL (Y+) before blending and flipped
+      back after re-normalisation, so the blend works on the map in
+      its own convention and the output stays Y-.  The flag has no
+      effect on any other map type.
     """
     a = _as_float(arr)
     if use_detrend and map_type in DETREND_TYPES:
         a = detrend(a)
+    flip = flip_normal_y and map_type == "normal"
+    if flip:
+        a = _flip_green(a)
     a = seam_blend(a, geom)
     if map_type == "normal":
         a = renormalize_normals(a)
+        if flip:
+            a = _flip_green(a)
     return a

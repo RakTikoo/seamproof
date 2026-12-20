@@ -1,8 +1,8 @@
 ![seamproof — make a whole PBR texture set tile seamlessly, with a measured seam score](docs/banner.png)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-17%20passing-brightgreen.svg)](#development)
-[![Version](https://img.shields.io/badge/version-0.1.0-blue.svg)](https://github.com/RakTikoo/seamproof/releases)
+[![Tests](https://img.shields.io/badge/tests-22%20passing-brightgreen.svg)](#development)
+[![Version](https://img.shields.io/badge/version-0.1.1-blue.svg)](https://github.com/RakTikoo/seamproof/releases)
 
 # seamproof — make a texture or a whole PBR texture set tile seamlessly
 
@@ -23,20 +23,20 @@ pip install git+https://github.com/RakTikoo/seamproof
 Requires Python ≥ 3.10, numpy and Pillow. CPU only; no ML, no network.
 
 Or from the release files (no registry involved): download
-`seamproof-0.1.0-py3-none-any.whl` from the
-[v0.1.0 release](https://github.com/RakTikoo/seamproof/releases/tag/v0.1.0)
+`seamproof-0.1.1-py3-none-any.whl` from the
+[v0.1.1 release](https://github.com/RakTikoo/seamproof/releases/tag/v0.1.1)
 (check it against the release's SHA256SUMS if you want) and install it:
 
 ```console
-pip install seamproof-0.1.0-py3-none-any.whl
+pip install seamproof-0.1.1-py3-none-any.whl
 ```
 
-Or install straight from GitHub at the v0.1.0 tag:
+Or install straight from GitHub at the v0.1.1 tag:
 
 ```console
-pip install git+https://github.com/RakTikoo/seamproof@v0.1.0
-pipx install git+https://github.com/RakTikoo/seamproof@v0.1.0
-uv tool install git+https://github.com/RakTikoo/seamproof@v0.1.0
+pip install git+https://github.com/RakTikoo/seamproof@v0.1.1
+pipx install git+https://github.com/RakTikoo/seamproof@v0.1.1
+uv tool install git+https://github.com/RakTikoo/seamproof@v0.1.1
 ```
 
 With Homebrew (macOS/Linux):
@@ -77,7 +77,7 @@ $ seamproof fix textures/ground_albedo.png --score-only
 ## Usage
 
 ```console
-seamproof fix <file-or-folder> --out <dir> [--score-only] [--no-detrend] [--band N]
+seamproof fix <file-or-folder> --out <dir> [--score-only] [--no-detrend] [--band N] [--flip-normal-y]
 ```
 
 * A **single file** is fixed on its own.
@@ -92,6 +92,8 @@ seamproof fix <file-or-folder> --out <dir> [--score-only] [--no-detrend] [--band
   | `_metallic`, `_metalness`, `_ao`, `_occlusion` | other data map |
 
   So `rock_albedo.png`, `rock_normal.png`, `rock_roughness.png` and `rock_height.png` are one set named `rock`. A file with no known suffix is treated as a standalone colour image. All maps in a set must be the same size (a mismatch is a clean error, not a silent resize). A set with no albedo gets a warning and its data maps are still fixed.
+
+* **DirectX (Y−) normal maps:** normal maps are assumed OpenGL (Y+) by default. If your set was made for DirectX or Unreal, pass `--flip-normal-y`: each normal map's green channel is flipped before the blend and flipped back after re-normalisation, so the blend works on the map in its own convention and the output stays Y−. No other map is affected by the flag.
 
 ## Use in GitHub Actions
 
@@ -118,7 +120,7 @@ Plus, for colour maps only:
 
 4. **Toroidal detrend** (on by default, `--no-detrend` to skip): the low-frequency field is estimated with a wrap-around (FFT) Gaussian and subtracted, adding back its mean. This removes vignette and global gradients — the thing that makes AI-generated and photographed textures show an obvious tiling grid even when their edges technically meet. Data maps (normal / roughness / height) are *never* detrended: changing their low frequencies per-map would pull a set out of register, and their edge mismatch is already handled by the shared blend.
 
-Normal maps are re-normalised to unit length after blending, with z kept positive, so they stay valid tangent-space maps (OpenGL Y+ convention).
+Normal maps are re-normalised to unit length after blending, with z kept positive, so they stay valid tangent-space maps (OpenGL Y+ convention). With `--flip-normal-y`, a DirectX (Y−) map's green channel is flipped to Y+ before blending and back to Y− afterwards, so the set stays in its own convention.
 
 ## The seam score
 
@@ -138,7 +140,7 @@ Reading the score: ≤ 2 *good* (not visible in practice), ≤ 8 *fair* (faint o
 * Strong, unique content crossing an edge (a face, a trunk, a logo) cannot be hidden by any local blend. seamproof will soften it and report a mediocre score plus a high band repaint instead of pretending otherwise.
 * The mirror cross-fade can produce faint symmetric "ghost" shapes inside the blend band on busy textures. The band repaint number is your warning light.
 * Detrend flattens *all* low frequency in a colour map, including deliberate broad shading. Use `--no-detrend` if your albedo's gradient is intentional (you will keep more of the seam, and the score will show it).
-* One size per set. Supports 8-bit PNG/JPEG/TGA/BMP/WebP/TIFF and 16-bit grayscale PNG without transparency. An unlabelled 16-bit grayscale PNG is treated as data and skips detrending. Unsupported high-bit-depth images produce an error. Supported alpha channels are passed through unchanged (alpha seams are not fixed). Normal maps are assumed tangent-space OpenGL (Y+); a DirectX (Y−) map is blended the same way but its green channel is not flipped for you.
+* One size per set. Supports 8-bit PNG/JPEG/TGA/BMP/WebP/TIFF and 16-bit grayscale PNG without transparency. An unlabelled 16-bit grayscale PNG is treated as data and skips detrending. Unsupported high-bit-depth images produce an error. Supported alpha channels are passed through unchanged (alpha seams are not fixed). Normal maps are assumed tangent-space OpenGL (Y+) unless `--flip-normal-y` is passed for a DirectX (Y−) set; the flag flips the green channel before blending and back after, so the output stays Y−. Without the flag, a Y− map is still blended consistently (the blend and re-normalisation commute with green inversion), but the flag is the explicit, tested guarantee that the set is treated as Y− end to end.
 * Images smaller than 8×8 are reported and copied unchanged — there is no room to blend.
 
 ## Use with an AI agent
