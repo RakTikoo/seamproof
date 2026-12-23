@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Why does my texture show seams when it tiles, and how do I fix the whole PBR set at once? — seamproof by RakTikoo</title>
+<meta name="description" content="Game engines repeat textures but never repair them. seamproof makes a texture — or a whole PBR map set — tile seamlessly, applies the same geometric fix to every map, and certifies the result with a measured seam score.">
+<style>
+  body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.55; color: #1a1a1a; max-width: 44rem; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.7rem; line-height: 1.25; }
+  h2 { font-size: 1.2rem; margin-top: 2rem; }
+  code { background: #f0f0f0; padding: 0.1em 0.3em; border-radius: 3px; font-size: 0.92em; }
+  pre { background: #f6f6f6; padding: 0.8rem 1rem; border-radius: 6px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 1rem 0; }
+  th, td { border: 1px solid #ccc; padding: 0.35rem 0.7rem; text-align: left; }
+  footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid #ddd; font-size: 0.9rem; color: #555; }
+  a { color: #0b5cad; }
+</style>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "seamproof by RakTikoo",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Windows, macOS, Linux",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "sameAs": "https://github.com/RakTikoo/seamproof"
+}
+</script>
+</head>
+<body>
+
+<h1>Why does my texture show seams when it tiles — and how do I fix the whole PBR set at once?</h1>
+
+<p><strong>Game engines repeat textures but never repair them. The
+usual workflow is Photoshop's Offset filter plus hand-healing, or a
+single-image web fixer that can't handle gradients and vignetting
+and treats each PBR map separately, so the set drifts out of
+register.</strong></p>
+
+<p><a href="https://github.com/RakTikoo/seamproof">seamproof</a>
+works on the whole set at once, applies the <em>same</em> geometric
+fix to every map, and certifies the result with a number, not a
+vibe: a measured seam score, plus a 3×3 tiled re-score of the fixed
+texture.</p>
+
+<h2>How it works</h2>
+
+<p>One geometry per image size, shared by every map in the set:</p>
+
+<ol>
+  <li><strong>Roll</strong> the image by half its size in both axes. The wrap-around edges now meet at a cross through the centre.</li>
+  <li><strong>Mirror cross-fade</strong> across that cross, using a cosine ramp over a band (default: 1/8 of the smaller side, <code>--band</code> to override). Pixels outside the band are returned bit-identical (with <code>--no-detrend</code>).</li>
+  <li><strong>Roll back.</strong> The blended cross becomes the new outer edges, and it is continuous by construction.</li>
+  <li><strong>Toroidal detrend</strong> for colour maps only (on by default, <code>--no-detrend</code> to skip): removes vignette and global gradients. Data maps (normal / roughness / height) are never detrended.</li>
+</ol>
+
+<p>Normal maps are re-normalised to unit length after blending,
+with z kept positive, so they stay valid tangent-space maps (OpenGL
+Y+ convention). With <code>--flip-normal-y</code> (new in 0.1.1), a
+DirectX (Y−) map's green channel is flipped to Y+ before blending
+and back to Y− afterwards, so the set stays in its own
+convention.</p>
+
+<h2>Install</h2>
+
+<pre><code>pip install seamproof</code></pre>
+
+<p>Requires Python ≥ 3.10, numpy and Pillow. CPU only; no ML, no
+network. Other routes — from source, a release wheel, pipx, uv,
+Homebrew, Scoop — are in the
+<a href="https://github.com/RakTikoo/seamproof">repository</a>.</p>
+
+<h2>Demo (real output from the README)</h2>
+
+<pre><code>$ seamproof fix textures/ --out fixed/
+set 'ground': 1 map(s), 256x256, shared geometry (offset 128,128, band 32px)
+  ground_albedo.png: seam score 23.7 -&gt; 0.4 (3x3 tiled re-score 0.4) - good - seam not visible in practice
+set 'rock': 4 map(s), 256x256, shared geometry (offset 128,128, band 32px)
+  rock_albedo.png: seam score 2.9 -&gt; 0.1 (3x3 tiled re-score 0.1) - good - seam not visible in practice
+  rock_height.png: seam score 4.7 -&gt; 0.1 (3x3 tiled re-score 0.1) - good - seam not visible in practice
+  rock_normal.png: seam score 0.5 -&gt; 0.0 (3x3 tiled re-score 0.0) - good - seam not visible in practice
+  rock_roughness.png: seam score 3.1 -&gt; 0.1 (3x3 tiled re-score 0.1) - good - seam not visible in practice</code></pre>
+
+<p>Measure without writing anything:</p>
+
+<pre><code>$ seamproof fix textures/ground_albedo.png --score-only</code></pre>
+
+<h2>Guides</h2>
+
+<ul>
+  <li><a href="make-a-texture-tile-seamlessly.html">How to make a texture tile seamlessly</a> — the full demo run, the set rules, the DirectX normal-map flag, and the seam score, with real output.</li>
+  <li><a href="numbers.html">Measured results</a> — the test count, version, and demo scores, taken from the repository README.</li>
+</ul>
+
+<h2>What this is not</h2>
+
+<p>Stated plainly, seamproof does <strong>not</strong>:</p>
+
+<ul>
+  <li><strong>Make a texture repetition-free.</strong> Seamless ≠ repetition-free. It removes the seam and the vignette grid; if the texture itself contains one memorable feature, tiling it will still show a repeating pattern.</li>
+  <li><strong>Hide strong unique content crossing an edge.</strong> A face, a trunk or a logo cannot be hidden by any local blend. seamproof will soften it and report a mediocre score plus a high band repaint instead of pretending otherwise.</li>
+  <li><strong>Fake a pass.</strong> If a low score was bought with a band repaint above 25, the verdict is downgraded to <em>poor</em> and says so.</li>
+  <li><strong>Fix alpha seams.</strong> Supported alpha channels are passed through unchanged.</li>
+  <li><strong>Resize mismatched maps.</strong> All maps in a set must be the same size; a mismatch is a clean error, not a silent resize. Images smaller than 8×8 are reported and copied unchanged.</li>
+</ul>
+
+<p>The full limits list is in the
+<a href="https://github.com/RakTikoo/seamproof">repository README</a>.</p>
+
+<footer>
+  <p><a href="https://github.com/RakTikoo/seamproof">seamproof by RakTikoo</a> — free and open source (MIT)</p>
+</footer>
+
+</body>
+</html>

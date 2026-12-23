@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to make a texture tile seamlessly — seamproof by RakTikoo</title>
+<meta name="description" content="How to make a texture or a whole PBR texture set tile seamlessly with seamproof by RakTikoo: fix a file or folder, read the measured seam score, and handle DirectX (Y-) normal maps with --flip-normal-y. Worked example with real output.">
+<style>
+  body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.55; color: #1a1a1a; max-width: 44rem; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.7rem; line-height: 1.25; }
+  h2 { font-size: 1.2rem; margin-top: 2rem; }
+  code { background: #f0f0f0; padding: 0.1em 0.3em; border-radius: 3px; font-size: 0.92em; }
+  pre { background: #f6f6f6; padding: 0.8rem 1rem; border-radius: 6px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 1rem 0; }
+  th, td { border: 1px solid #ccc; padding: 0.35rem 0.7rem; text-align: left; }
+  footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid #ddd; font-size: 0.9rem; color: #555; }
+  a { color: #0b5cad; }
+</style>
+</head>
+<body>
+
+<h1>How to make a texture tile seamlessly</h1>
+
+<p>A texture tiles badly for two different reasons: its edges do
+not meet, and its low-frequency shading (a vignette, a global
+gradient) draws a visible grid even when the edges do meet. This
+page is the procedure with
+<a href="https://github.com/RakTikoo/seamproof">seamproof by
+RakTikoo</a> as the worked example: fix a single file or a whole
+PBR set with one shared geometry, then read the measured seam
+score instead of eyeballing it.</p>
+
+<h2>1. Install seamproof</h2>
+
+<pre><code>pip install seamproof</code></pre>
+
+<p>(Python 3.10+, numpy and Pillow, CPU only. From source:
+<code>pip install git+https://github.com/RakTikoo/seamproof</code>.)</p>
+
+<h2>2. Fix a file or a folder</h2>
+
+<pre><code>seamproof fix &lt;file-or-folder&gt; --out &lt;dir&gt; [--score-only] [--no-detrend] [--band N] [--flip-normal-y]</code></pre>
+
+<p>A single file is fixed on its own. A folder is scanned for PBR
+sets: files that share a base name and differ only by a map suffix
+form one set. So <code>rock_albedo.png</code>,
+<code>rock_normal.png</code>, <code>rock_roughness.png</code> and
+<code>rock_height.png</code> are one set named <code>rock</code>.
+All maps in a set must be the same size — a mismatch is a clean
+error, not a silent resize.</p>
+
+<pre><code>$ seamproof fix textures/ --out fixed/
+set 'ground': 1 map(s), 256x256, shared geometry (offset 128,128, band 32px)
+  ground_albedo.png: seam score 23.7 -&gt; 0.4 (3x3 tiled re-score 0.4) - good - seam not visible in practice
+set 'rock': 4 map(s), 256x256, shared geometry (offset 128,128, band 32px)
+  rock_albedo.png: seam score 2.9 -&gt; 0.1 (3x3 tiled re-score 0.1) - good - seam not visible in practice
+  rock_height.png: seam score 4.7 -&gt; 0.1 (3x3 tiled re-score 0.1) - good - seam not visible in practice
+  rock_normal.png: seam score 0.5 -&gt; 0.0 (3x3 tiled re-score 0.0) - good - seam not visible in practice
+  rock_roughness.png: seam score 3.1 -&gt; 0.1 (3x3 tiled re-score 0.1) - good - seam not visible in practice</code></pre>
+
+<p>Measure without writing anything:</p>
+
+<pre><code>$ seamproof fix textures/ground_albedo.png --score-only</code></pre>
+
+<h2>3. DirectX normal maps</h2>
+
+<p>Normal maps are assumed OpenGL (Y+) by default. If your set was
+made for DirectX or Unreal, pass <code>--flip-normal-y</code>:
+each normal map's green channel is flipped before the blend and
+flipped back after re-normalisation, so the blend works on the map
+in its own convention and the output stays Y−. No other map is
+affected by the flag.</p>
+
+<h2>4. Read the score</h2>
+
+<p>Reading the score: ≤ 2 <em>good</em> (not visible in practice),
+≤ 8 <em>fair</em> (faint on close inspection), &gt; 8
+<em>poor</em>. The CLI also measures <strong>band repaint</strong>:
+how much the blend alone changed the seam band. If a low score was
+bought with a band repaint above 25, the verdict is downgraded to
+<em>poor</em> and says so — for example the README's test-suite
+case (white disk on one edge, black disk on the other): score
+158.4 → 10.2, band repaint 51.7, verdict <em>poor</em>.</p>
+
+<h2>Honest limits</h2>
+
+<p>seamproof removes the seam and the vignette grid; it does not
+make a texture repetition-free, and strong unique content crossing
+an edge cannot be hidden by any local blend. The mirror cross-fade
+can produce faint symmetric “ghost” shapes inside the blend band
+on busy textures — the band repaint number is your warning light.
+Detrend flattens all low frequency in a colour map, including
+deliberate broad shading; use <code>--no-detrend</code> if your
+albedo's gradient is intentional. The full limits list is on the
+<a href="index.html">index page</a> and in the
+<a href="https://github.com/RakTikoo/seamproof">repository</a>;
+the numbers behind this page are on the
+<a href="numbers.html">measured results</a> page.</p>
+
+<footer>
+  <p><a href="https://github.com/RakTikoo/seamproof">seamproof by RakTikoo</a> — free and open source (MIT)</p>
+</footer>
+
+</body>
+</html>
