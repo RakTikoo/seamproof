@@ -14,8 +14,10 @@ seamproof makes a single texture — or a whole PBR map set — tile seamlessly.
 ## Install
 
 ```bash
-pip install git+https://github.com/RakTikoo/seamproof
+pip install seamproof
 ```
+
+From source: `pip install git+https://github.com/RakTikoo/seamproof`
 
 This provides the `seamproof` command.
 

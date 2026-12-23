@@ -17,8 +17,10 @@ Game engines repeat textures but never repair them. The usual workflow is Photos
 ## Install
 
 ```console
-pip install git+https://github.com/RakTikoo/seamproof
+pip install seamproof
 ```
+
+From source: `pip install git+https://github.com/RakTikoo/seamproof`
 
 Requires Python ≥ 3.10, numpy and Pillow. CPU only; no ML, no network.
 
