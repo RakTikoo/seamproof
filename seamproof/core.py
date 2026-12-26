@@ -283,6 +283,17 @@ def normal_from_height(height: np.ndarray, strength: float = 2.0) -> np.ndarray:
 DETREND_TYPES = {"albedo", "single"}
 
 
+def fix_alpha(alpha: np.ndarray, geom: dict) -> np.ndarray:
+    """Fix an alpha channel with the set's shared blend geometry.
+
+    Alpha is data, not colour: it is blended only (never detrended), with
+    the same roll / mirror cross-fade / roll-back used for every map of
+    the set, so transparency stays in register with the colour channels.
+    A fully opaque channel is returned unchanged after rounding.
+    """
+    return seam_blend(_as_float(alpha), geom)[:, :, 0]
+
+
 def fix_array(
     arr: np.ndarray,
     map_type: str,
