@@ -266,6 +266,48 @@ class TestCli(unittest.TestCase):
         if "height" not in skip:
             save_png(folder / "rock_height.png", height)
 
+    def test_alpha_ramp_seam_is_fixed(self):
+        # A flat colour with a full 0 -> 255 horizontal alpha ramp: the
+        # colour always scores 0, but the alpha wrap edge is a hard step.
+        # After the fix the alpha must be continuous there (<= 2), i.e.
+        # read like a fixed colour channel.
+        size = 512
+        src = self.root / "in"
+        src.mkdir(parents=True, exist_ok=True)
+        alpha = np.rint(np.tile(np.linspace(0, 255, size), (size, 1))).astype(np.uint8)
+        rgb = np.zeros((size, size, 3), dtype=np.uint8)
+        rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2] = 100, 150, 200
+        Image.fromarray(np.dstack([rgb, alpha]), "RGBA").save(src / "ramp.png")
+
+        out = self.root / "out"
+        rc = cli.process(src, out, log=lambda *_: None)
+        self.assertEqual(rc, 0)
+        with Image.open(out / "ramp.png") as image:
+            self.assertEqual(image.mode, "RGBA")
+            fixed = np.asarray(image).astype(np.float64)
+
+        with Image.open(src / "ramp.png") as image:
+            before = core.seam_score(np.asarray(image)[:, :, 3:4].astype(np.float64))["score"]
+        after = core.seam_score(fixed[:, :, 3:4])["score"]
+        self.assertGreater(before, 50.0)
+        self.assertLessEqual(after, 2.0)
+
+    def test_fully_opaque_alpha_unchanged(self):
+        # No transparency variation: the alpha channel must stay 255
+        # everywhere, exactly as before alpha seams were fixed.
+        src = self.root / "in"
+        src.mkdir(parents=True, exist_ok=True)
+        rgb = np.clip(vignette_texture(), 0, 255).astype(np.uint8)
+        alpha = np.full((H, W), 255, dtype=np.uint8)
+        Image.fromarray(np.dstack([rgb, alpha]), "RGBA").save(src / "opaque.png")
+
+        out = self.root / "out"
+        rc = cli.process(src, out, log=lambda *_: None)
+        self.assertEqual(rc, 0)
+        with Image.open(out / "opaque.png") as image:
+            fixed = np.asarray(image)
+        self.assertTrue(np.array_equal(fixed[:, :, 3], alpha))
+
     def test_fix_folder_set(self):
         src = self.root / "in"
         self._write_set(src)
