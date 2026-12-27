@@ -1,7 +1,7 @@
 ![seamproof — make a whole PBR texture set tile seamlessly, with a measured seam score](docs/banner.png)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-22%20passing-brightgreen.svg)](#development)
+[![Tests](https://img.shields.io/badge/tests-24%20passing-brightgreen.svg)](#development)
 [![Version](https://img.shields.io/badge/version-0.1.1-blue.svg)](https://github.com/RakTikoo/seamproof/releases)
 
 # seamproof — make a texture or a whole PBR texture set tile seamlessly
@@ -134,6 +134,8 @@ The score is a measurement, defined exactly so you can reproduce it:
 
 Reading the score: ≤ 2 *good* (not visible in practice), ≤ 8 *fair* (faint on close inspection), > 8 *poor*.
 
+**16-bit images** are read at full depth and divided by 257, so a 16-bit map's seam score is reported in the same 0–255 intensity units as an 8-bit map (one score unit is about 257 raw 16-bit steps). The ≤ 2 / ≤ 8 verdict bands therefore mean the same visible difference, and the fixed output is written back as a 16-bit PNG of the same mode, not down-converted.
+
 **Honesty clause.** A blend can always force edge strips to agree by repainting the seam band with invented content. So the CLI also measures **band repaint**: how much the blend alone changed the seam band. If a low score was bought with a band repaint above 25, the verdict is downgraded to *poor* and says so. A texture with a huge unique object crossing its edge gets a bad report from seamproof, not a fake pass — try the test-suite case (white disk on one edge, black disk on the other): score 158.4 → 10.2, band repaint 51.7, verdict *poor*.
 
 ## Honest limits
@@ -142,7 +144,7 @@ Reading the score: ≤ 2 *good* (not visible in practice), ≤ 8 *fair* (faint o
 * Strong, unique content crossing an edge (a face, a trunk, a logo) cannot be hidden by any local blend. seamproof will soften it and report a mediocre score plus a high band repaint instead of pretending otherwise.
 * The mirror cross-fade can produce faint symmetric "ghost" shapes inside the blend band on busy textures. The band repaint number is your warning light.
 * Detrend flattens *all* low frequency in a colour map, including deliberate broad shading. Use `--no-detrend` if your albedo's gradient is intentional (you will keep more of the seam, and the score will show it).
-* One size per set. Supports 8-bit PNG/JPEG/TGA/BMP/WebP/TIFF and 16-bit grayscale PNG without transparency. An unlabelled 16-bit grayscale PNG is treated as data and skips detrending. Unsupported high-bit-depth images produce an error. Supported alpha channels are passed through unchanged (alpha seams are not fixed). Normal maps are assumed tangent-space OpenGL (Y+) unless `--flip-normal-y` is passed for a DirectX (Y−) set; the flag flips the green channel before blending and back after, so the output stays Y−. Without the flag, a Y− map is still blended consistently (the blend and re-normalisation commute with green inversion), but the flag is the explicit, tested guarantee that the set is treated as Y− end to end.
+* One size per set. Supports 8-bit PNG/JPEG/TGA/BMP/WebP/TIFF, 16-bit grayscale PNG without transparency, and 16-bit colour RGB/RGBA PNG (16-bit outputs stay 16-bit in the same mode; a tRNS transparency chunk on a 16-bit PNG is refused). An unlabelled 16-bit grayscale PNG is treated as data and skips detrending; an unlabelled 16-bit colour PNG is treated as a standalone colour image. Unsupported high-bit-depth images (such as 16-bit grayscale-with-alpha PNG or 32-bit float TIFF) produce an error. Supported alpha channels are passed through unchanged (alpha seams are not fixed). Normal maps are assumed tangent-space OpenGL (Y+) unless `--flip-normal-y` is passed for a DirectX (Y−) set; the flag flips the green channel before blending and back after, so the output stays Y−. Without the flag, a Y− map is still blended consistently (the blend and re-normalisation commute with green inversion), but the flag is the explicit, tested guarantee that the set is treated as Y− end to end.
 * Images smaller than 8×8 are reported and copied unchanged — there is no room to blend.
 
 ## Use with an AI agent
