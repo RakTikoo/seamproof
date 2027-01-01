@@ -13,7 +13,9 @@ shared geometry.  See README for the full suffix convention.
 from __future__ import annotations
 
 import argparse
+import struct
 import sys
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +24,7 @@ from PIL import Image
 from . import core
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".tga", ".bmp", ".webp", ".tif", ".tiff"}
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 # Suffix (lowercase, without extension) -> map type.  Longest match wins.
 SUFFIX_TYPES = {
@@ -66,14 +69,105 @@ def parse_map_name(filename: str) -> tuple[str, str]:
     return stem, "single"
 
 
+def _paeth(a: int, b: int, c: int) -> int:
+    p = a + b - c
+    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+    if pa <= pb and pa <= pc:
+        return a
+    if pb <= pc:
+        return b
+    return c
+
+
+def _unfilter_rows(raw: bytes, width: int, height: int, bpp: int) -> np.ndarray:
+    """Undo PNG scanline filters; returns (height, width*bpp) uint8 bytes."""
+    stride = width * bpp
+    rows = np.frombuffer(raw, dtype=np.uint8).reshape(height, stride + 1)
+    out = np.zeros((height, stride), dtype=np.uint8)
+    prev = np.zeros(stride, dtype=np.uint8)
+    for y in range(height):
+        kind = int(rows[y, 0])
+        line = rows[y, 1:].astype(np.uint16)
+        if kind == 0:
+            cur = rows[y, 1:]
+        elif kind == 1:
+            cur = (np.cumsum(line.reshape(width, bpp), axis=0) & 0xFF).reshape(stride).astype(np.uint8)
+        elif kind == 2:
+            cur = ((line + prev.astype(np.uint16)) & 0xFF).astype(np.uint8)
+        elif kind == 3:
+            cur = np.zeros(stride, dtype=np.uint8)
+            for i in range(stride):
+                left = int(cur[i - bpp]) if i >= bpp else 0
+                cur[i] = (int(line[i]) + ((left + int(prev[i])) >> 1)) & 0xFF
+        elif kind == 4:
+            cur = np.zeros(stride, dtype=np.uint8)
+            for i in range(stride):
+                left = int(cur[i - bpp]) if i >= bpp else 0
+                up_left = int(prev[i - bpp]) if i >= bpp else 0
+                cur[i] = (int(line[i]) + _paeth(left, int(prev[i]), up_left)) & 0xFF
+        else:
+            raise ValueError(f"unknown PNG filter {kind}")
+        out[y] = cur
+        prev = cur
+    return out
+
+
+def _read_png16_color(data: bytes, color_type: int) -> np.ndarray:
+    """Decode a non-interlaced 16-bit RGB or RGBA PNG at full depth.
+
+    Pillow reduces 16-bit colour PNGs to 8 bits on load, so the raw
+    samples are decoded here instead: chunk walk, zlib inflate, scanline
+    unfilter, then big-endian uint16 samples as HxWxC.
+    """
+    chunks: dict[bytes, bytes] = {}
+    pos = len(PNG_SIGNATURE)
+    while pos + 12 <= len(data):
+        length, kind = struct.unpack(">I4s", data[pos : pos + 8])
+        body = data[pos + 8 : pos + 8 + length]
+        if kind == b"IDAT":
+            chunks[b"IDAT"] = chunks.get(b"IDAT", b"") + body
+        else:
+            chunks[kind] = body
+        pos += 12 + length
+    ihdr = chunks.get(b"IHDR", b"")
+    if len(ihdr) < 13:
+        raise ValueError("missing IHDR")
+    width, height, depth, kind_in, _, _, _ = struct.unpack(">IIBBBBB", ihdr[:13])
+    if depth != 16 or kind_in != color_type:
+        raise ValueError("unexpected PNG header")
+    channels = 3 if color_type == 2 else 4
+    rows = _unfilter_rows(zlib.decompress(chunks.get(b"IDAT", b"")), width, height, channels * 2)
+    values = np.ascontiguousarray(rows).view(">u2").reshape(height, width, channels)
+    return values.astype(np.uint16)
+
+
+def _write_png16_color(path: Path, values: np.ndarray) -> None:
+    """Write an HxWxC (C=3 RGB or C=4 RGBA) uint16 array as a 16-bit PNG."""
+    height, width, channels = values.shape
+    color_type = 2 if channels == 3 else 6
+    raw = b"".join(b"\x00" + values[y].astype(">u2").tobytes() for y in range(height))
+
+    def chunk(kind: bytes, body: bytes) -> bytes:
+        payload = kind + body
+        return struct.pack(">I", len(body)) + payload + struct.pack(">I", zlib.crc32(payload))
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 16, color_type, 0, 0, 0)
+    path.write_bytes(
+        PNG_SIGNATURE + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+    )
+
+
 def load_image(path: Path):
     """Load HxWxC floats in 0–255, optional alpha, and the output mode.
 
-    The I;16 output mode preserves the depth of a 16-bit grayscale PNG.
+    Sixteen-bit PNGs are carried at full depth and scaled to 0–255 by
+    dividing by 257, so every computation and score stays in 0–255
+    intensity units.  ``I;16`` / ``RGB;16`` / ``RGBA;16`` mark the
+    output modes that are written back as 16-bit PNGs.
     """
     try:
         with path.open("rb") as stream:
-            header = stream.read(26)
+            header = stream.read(29)
             stream.seek(0)
             img = Image.open(stream)
             img.load()
@@ -82,13 +176,30 @@ def load_image(path: Path):
     # Pillow exposes 16-bit PNG color as RGB/RGBA after reducing it to 8 bits.
     # The IHDR bit-depth and color-type bytes still identify the original data.
     if img.format == "PNG" and len(header) >= 26 and header[24] == 16:
-        if header[25] != 0 or "transparency" in img.info or path.suffix.lower() != ".png":
-            raise UserError(f"unsupported 16-bit PNG: {path.name} (expected grayscale PNG without transparency)")
-        return np.asarray(img, dtype=np.float64)[:, :, None] / 257, None, "I;16"
+        color_type = header[25]
+        if path.suffix.lower() != ".png":
+            raise UserError(f"unsupported 16-bit PNG: {path.name} (expected a .png file)")
+        if color_type == 0 and "transparency" not in img.info:
+            return np.asarray(img, dtype=np.float64)[:, :, None] / 257, None, "I;16"
+        if color_type in (2, 6) and "transparency" not in img.info:
+            if len(header) < 29 or header[28] != 0:
+                raise UserError(f"unsupported interlaced 16-bit PNG: {path.name}")
+            try:
+                values = _read_png16_color(path.read_bytes(), color_type)
+            except Exception:
+                raise UserError(f"not a readable image: {path.name}")
+            scaled = values.astype(np.float64) / 257.0
+            if color_type == 2:
+                return scaled, None, "RGB;16"
+            return scaled[:, :, :3].copy(), scaled[:, :, 3].copy(), "RGBA;16"
+        raise UserError(
+            f"unsupported 16-bit PNG: {path.name} "
+            "(expected grayscale, RGB or RGBA PNG without transparency)"
+        )
     if img.mode in ("I", "F") or img.mode.startswith("I;16") or (
         img.format == "TIFF" and any(depth > 8 for depth in img.tag_v2.get(258, ()))
     ):
-        raise UserError(f"unsupported high-bit-depth image: {path.name} (use a grayscale 16-bit PNG)")
+        raise UserError(f"unsupported high-bit-depth image: {path.name} (use a 16-bit PNG)")
     if img.mode == "RGBA":
         arr = np.asarray(img).astype(np.float64)
         return arr[:, :, :3].copy(), arr[:, :, 3].copy(), "RGBA"
@@ -106,6 +217,14 @@ def save_image(path: Path, arr: np.ndarray, alpha, mode: str) -> None:
     if mode == "I;16":
         values = np.clip(np.rint(arr[:, :, 0] * 257), 0, 65535).astype("<u2")
         Image.fromarray(values).save(path, format="PNG")
+        return
+    if mode in ("RGB;16", "RGBA;16"):
+        colour = np.clip(np.rint(arr[:, :, :3] * 257.0), 0, 65535).astype(np.uint16)
+        if mode == "RGB;16":
+            _write_png16_color(path, colour)
+        else:
+            alpha16 = np.clip(np.rint(alpha * 257.0), 0, 65535).astype(np.uint16)
+            _write_png16_color(path, np.dstack([colour, alpha16]))
         return
     a = np.clip(np.rint(arr), 0, 255).astype(np.uint8)
     if mode == "L":

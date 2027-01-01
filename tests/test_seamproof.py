@@ -44,6 +44,29 @@ def save_png(path: Path, arr: np.ndarray) -> None:
         Image.fromarray(a, "RGB").save(path)
 
 
+_COLOR_TYPES = {1: 0, 2: 4, 3: 2, 4: 6}
+
+
+def save_png16(path: Path, values: np.ndarray) -> None:
+    """Write HxWxC uint16 samples as a 16-bit PNG (filter 0 scanlines)."""
+    h, w, c = values.shape
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    raw = b"".join(b"\x00" + values[y].astype(">u2").tobytes() for y in range(h))
+    header = struct.pack(">IIBBBBB", w, h, 16, _COLOR_TYPES[c], 0, 0, 0)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+def png_header(path: Path):
+    """Return (width, height, bit depth, color type, interlace) from IHDR."""
+    data = path.read_bytes()
+    assert data[12:16] == b"IHDR"
+    width, height, depth, color_type, _, _, interlace = struct.unpack(">IIBBBBB", data[16:29])
+    return width, height, depth, color_type, interlace
+
+
 class TestScoreAndFix(unittest.TestCase):
     def setUp(self):
         self.geom = core.blend_geometry(H, W)
@@ -365,23 +388,87 @@ class TestCli(unittest.TestCase):
             self.assertGreaterEqual(np.asarray(image).dtype.itemsize, 2)
             np.testing.assert_array_equal(np.asarray(image)[8:-8, 8:-8], values[8:-8, 8:-8])
 
-    def test_16_bit_rgb_png_is_rejected_without_output(self):
-        src = self.root / "rgb16.png"
+    def test_16_bit_colour_keeps_depth_and_improves_seam(self):
+        src = self.root / "tex16.png"
         out = self.root / "out"
+        values = np.clip(rng.normal(30000, 9000, (H, W, 3)), 0, 65535)
+        values[:, -10:, :] = 4000  # hard vertical seam across the wrap edge
+        values = values.astype(np.uint16)
+        save_png16(src, values)
 
-        def chunk(kind, data):
-            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+        logs: list[str] = []
+        rc = cli.process(src, out, use_detrend=False, log=logs.append)
+        self.assertEqual(rc, 0)
+        dest = out / src.name
+        self.assertTrue(dest.exists())
+        self.assertEqual(png_header(dest), (W, H, 16, 2, 0))
 
-        header = struct.pack(">IIBBBBB", 1, 1, 16, 2, 0, 0, 0)
-        pixels = zlib.compress(struct.pack(">BHHH", 0, 0x1234, 0x4001, 0xFF00))
-        src.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", pixels) + chunk(b"IEND", b""))
+        arr, alpha, mode = cli.load_image(dest)
+        self.assertEqual(mode, "RGB;16")
+        self.assertIsNone(alpha)
+        self.assertEqual(arr.shape, (H, W, 3))
+        before = core.seam_score(values.astype(np.float64) / 257.0)["score"]
+        after = core.seam_score(arr)["score"]
+        self.assertGreater(before, 20.0)
+        self.assertLess(after, before / 8.0)
+        self.assertTrue(
+            any(f"{src.name}: seam score" in line and ("good" in line or "fair" in line) for line in logs)
+        )
 
-        err = io.StringIO()
-        with redirect_stderr(err):
-            rc = cli.main(["fix", str(src), "--out", str(out)])
-        self.assertEqual(rc, 2)
-        self.assertIn("unsupported 16-bit PNG", err.getvalue())
-        self.assertFalse((out / src.name).exists())
+        # Outside the blend band the 16-bit samples survive bit-identical.
+        b = core.blend_geometry(H, W)["band"]
+        interior = np.s_[b + 1 : H - b - 1, b + 1 : W - b - 1]
+        np.testing.assert_array_equal(arr[interior], values[interior].astype(np.float64) / 257.0)
+
+    def test_16_bit_rgba_keeps_mode_and_fixes_alpha(self):
+        # The mode and depth are kept, and the alpha channel is fixed with
+        # the same shared blend geometry as the colour channels (PR #6) —
+        # not passed through unchanged. The alpha seam score must drop by
+        # the same factor the colour assertions below use (the 8-bit alpha
+        # test's <= 2 bound is calibrated on its 512px full ramp; this
+        # fixture is a hard step on 128px, starting at 61.6).
+        src = self.root / "tex16_rgba.png"
+        out = self.root / "out"
+        colour = np.clip(rng.normal(30000, 9000, (H, W, 3)), 0, 65535)
+        colour[:, -10:, :] = 4000
+        alpha = np.full((H, W), 50000, dtype=np.uint16)
+        alpha[:, -10:] = 12000
+        values = np.dstack([colour.astype(np.uint16), alpha])
+        save_png16(src, values)
+
+        rc = cli.process(src, out, log=lambda *_: None)
+        self.assertEqual(rc, 0)
+        dest = out / src.name
+        self.assertEqual(png_header(dest), (W, H, 16, 6, 0))
+
+        arr, out_alpha, mode = cli.load_image(dest)
+        self.assertEqual(mode, "RGBA;16")
+        self.assertIsNotNone(out_alpha)
+        self.assertEqual(out_alpha.shape, (H, W))
+        alpha_before = core.seam_score(alpha.astype(np.float64)[:, :, None] / 257.0)["score"]
+        alpha_after = core.seam_score(out_alpha[:, :, None])["score"]
+        self.assertGreater(alpha_before, 20.0)
+        self.assertLess(alpha_after, alpha_before / 8.0)
+        before = core.seam_score(values[:, :, :3].astype(np.float64) / 257.0)["score"]
+        after = core.seam_score(arr)["score"]
+        self.assertGreater(before, 20.0)
+        self.assertLess(after, before / 8.0)
+
+    def test_other_high_bit_depth_formats_stay_refused(self):
+        grey_alpha = self.root / "greyalpha16.png"
+        save_png16(grey_alpha, np.full((16, 16, 2), 30000, dtype=np.uint16))
+        float_tiff = self.root / "float32.tiff"
+        Image.fromarray(np.zeros((16, 16), dtype=np.float32)).save(float_tiff)
+        for src, expected in ((grey_alpha, "unsupported 16-bit PNG"),
+                              (float_tiff, "unsupported high-bit-depth image")):
+            out = self.root / ("out_" + src.stem)
+            err = io.StringIO()
+            with redirect_stderr(err):
+                rc = cli.main(["fix", str(src), "--out", str(out)])
+            self.assertEqual(rc, 2, src.name)
+            self.assertIn(expected, err.getvalue(), src.name)
+            self.assertNotIn("Traceback", err.getvalue(), src.name)
+            self.assertFalse((out / src.name).exists(), src.name)
 
     def test_non_image_file_clean_error(self):
         src = self.root / "notes.txt"
