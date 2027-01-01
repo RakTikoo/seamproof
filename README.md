@@ -1,7 +1,7 @@
 ![seamproof — make a whole PBR texture set tile seamlessly, with a measured seam score](docs/banner.png)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-22%20passing-brightgreen.svg)](#development)
+[![Tests](https://img.shields.io/badge/tests-24%20passing-brightgreen.svg)](#development)
 [![Version](https://img.shields.io/badge/version-0.1.1-blue.svg)](https://github.com/RakTikoo/seamproof/releases)
 
 # seamproof — make a texture or a whole PBR texture set tile seamlessly
@@ -142,7 +142,7 @@ Reading the score: ≤ 2 *good* (not visible in practice), ≤ 8 *fair* (faint o
 * Strong, unique content crossing an edge (a face, a trunk, a logo) cannot be hidden by any local blend. seamproof will soften it and report a mediocre score plus a high band repaint instead of pretending otherwise.
 * The mirror cross-fade can produce faint symmetric "ghost" shapes inside the blend band on busy textures. The band repaint number is your warning light.
 * Detrend flattens *all* low frequency in a colour map, including deliberate broad shading. Use `--no-detrend` if your albedo's gradient is intentional (you will keep more of the seam, and the score will show it).
-* One size per set. Supports 8-bit PNG/JPEG/TGA/BMP/WebP/TIFF and 16-bit grayscale PNG without transparency. An unlabelled 16-bit grayscale PNG is treated as data and skips detrending. Unsupported high-bit-depth images produce an error. Supported alpha channels are passed through unchanged (alpha seams are not fixed). Normal maps are assumed tangent-space OpenGL (Y+) unless `--flip-normal-y` is passed for a DirectX (Y−) set; the flag flips the green channel before blending and back after, so the output stays Y−. Without the flag, a Y− map is still blended consistently (the blend and re-normalisation commute with green inversion), but the flag is the explicit, tested guarantee that the set is treated as Y− end to end.
+* One size per set. Supports 8-bit PNG/JPEG/TGA/BMP/WebP/TIFF and 16-bit grayscale PNG without transparency. An unlabelled 16-bit grayscale PNG is treated as data and skips detrending. Unsupported high-bit-depth images produce an error. Supported alpha channels are fixed with the same shared geometry as the colour channels (alpha is blend-only, never detrended). Normal maps are assumed tangent-space OpenGL (Y+) unless `--flip-normal-y` is passed for a DirectX (Y−) set; the flag flips the green channel before blending and back after, so the output stays Y−. Without the flag, a Y− map is still blended consistently (the blend and re-normalisation commute with green inversion), but the flag is the explicit, tested guarantee that the set is treated as Y− end to end.
 * Images smaller than 8×8 are reported and copied unchanged — there is no room to blend.
 
 ## Use with an AI agent

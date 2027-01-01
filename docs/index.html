@@ -102,7 +102,6 @@ set 'rock': 4 map(s), 256x256, shared geometry (offset 128,128, band 32px)
   <li><strong>Make a texture repetition-free.</strong> Seamless ≠ repetition-free. It removes the seam and the vignette grid; if the texture itself contains one memorable feature, tiling it will still show a repeating pattern.</li>
   <li><strong>Hide strong unique content crossing an edge.</strong> A face, a trunk or a logo cannot be hidden by any local blend. seamproof will soften it and report a mediocre score plus a high band repaint instead of pretending otherwise.</li>
   <li><strong>Fake a pass.</strong> If a low score was bought with a band repaint above 25, the verdict is downgraded to <em>poor</em> and says so.</li>
-  <li><strong>Fix alpha seams.</strong> Supported alpha channels are passed through unchanged.</li>
   <li><strong>Resize mismatched maps.</strong> All maps in a set must be the same size; a mismatch is a clean error, not a silent resize. Images smaller than 8×8 are reported and copied unchanged.</li>
 </ul>
 

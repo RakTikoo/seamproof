@@ -210,6 +210,8 @@ def process(
                 # An unlabelled 16-bit grayscale image is a data map by default.
                 detrend = use_detrend and not (mode == "I;16" and mtype == "single")
                 fixed = core.fix_array(arr, mtype, geom, use_detrend=detrend, flip_normal_y=flip_normal_y)
+                if alpha is not None:
+                    alpha = core.fix_alpha(alpha, geom)
             after = core.seam_score(fixed)
             tiled = core.tiled_score(fixed)
             extra = f", band repaint {repaint:.1f}" if repaint is not None and repaint > 25.0 else ""
