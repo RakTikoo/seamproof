@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Make a texture tile seamlessly — seamproof web fixer</title>
+<meta name="description" content="Fix a texture's seams and measure the result, in your browser. Free, no install, nothing is uploaded: the real seamproof runs in your browser and reports the seam score before and after.">
+<style>
+  :root{--ink:#1c2733;--muted:#5a6a78;--line:#d4dde4;--bg:#f6f8fa;--panel:#fff;--accent:#5b4a8a;--ok:#1d7a3a;--bad:#b3261e}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  main{max-width:880px;margin:0 auto;padding:28px 18px 60px}
+  h1{font-size:28px;margin:0 0 4px} h1 .name{color:var(--accent)}
+  .sub{color:var(--muted);margin:0 0 20px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;margin:0 0 18px}
+  label{font-weight:600;display:block;margin-bottom:6px}
+  input[type=text]{font:inherit;font-size:15px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;color:var(--ink);background:#fff;width:100%}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px;margin-top:12px}
+  .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+  button{font:inherit;font-weight:600;cursor:pointer;border:1px solid var(--accent);border-radius:8px;background:var(--accent);color:#fff;padding:9px 18px}
+  button.secondary{background:#fff;color:var(--accent)} button:disabled{opacity:.55;cursor:wait}
+  .status{color:var(--muted)} .verdict{font-size:20px;font-weight:700;margin:0 0 6px}
+  .verdict.valid{color:var(--ok)} .verdict.invalid{color:var(--bad)}
+  pre.out{white-space:pre-wrap;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;background:#fbfcfd;border:1px solid var(--line);border-radius:8px;padding:10px;margin:8px 0 0}
+  .hidden{display:none}
+  .fineprint{color:var(--muted);font-size:14px} a{color:var(--accent)}
+  .previews{display:flex;flex-wrap:wrap;gap:16px;margin-top:12px}
+  .previews figure{margin:0;text-align:center}
+  .previews img{max-width:260px;max-height:260px;border:1px solid var(--line);border-radius:8px;image-rendering:auto}
+  .previews figcaption{color:var(--muted);font-size:14px;margin-top:4px}
+  footer{margin-top:3rem;padding-top:1rem;border-top:1px solid #ddd;font-size:.9rem;color:#555}
+  .panel.dragging{outline:2px dashed var(--accent);outline-offset:-6px}
+  .check{display:flex;gap:8px;align-items:flex-start}
+  .check input{margin-top:5px}
+</style>
+</head>
+<body>
+<main>
+  <h1><span class="name">seamproof</span> — make a texture tile seamlessly</h1>
+  <p class="sub">
+    Upload one texture image and seamproof measures its seam, fixes it
+    (half-offset wrap blend with a gradient detrend, so the middle of the
+    texture is not smeared), and measures again — the seam score before and
+    after is the verdict, not a promise. The map type is read from the file
+    name, as on the command line (<code>rock_albedo.png</code>,
+    <code>rock_height.png</code>, <code>rock_normal.png</code>…; any other name
+    is treated as a plain image). It runs entirely in your browser;
+    <strong>nothing is uploaded</strong>.
+  </p>
+
+  <div class="panel" id="dropPanel">
+    <label for="file">Texture image</label>
+    <div class="row" style="margin-top:0">
+      <input id="file" type="file" accept="image/*">
+      <span class="fineprint">or drag an image onto this panel and drop it.</span>
+    </div>
+    <p class="fineprint" id="chosen">No image chosen yet — or use the sample texture.</p>
+    <div class="grid">
+      <div>
+        <label for="band">Blend band width, pixels (optional)</label>
+        <input type="text" id="band" placeholder="default: 1/8 of the smaller side">
+      </div>
+      <div>
+        <label>Options</label>
+        <span class="check"><input type="checkbox" id="nodetrend"><span>Skip the gradient detrend pass</span></span>
+        <span class="check"><input type="checkbox" id="flipny"><span>Normal map is DirectX (Y−): flip green before blending</span></span>
+        <span class="check"><input type="checkbox" id="scoreonly"><span>Score only — measure, fix nothing</span></span>
+      </div>
+    </div>
+    <div class="row">
+      <button id="run" disabled>Loading the fixer…</button>
+      <button id="sample" class="secondary" type="button">Try the sample texture</button>
+    </div>
+    <p class="status" id="status">Loading the fixer (a few seconds, first visit only)…</p>
+  </div>
+
+  <div class="panel hidden" id="resultPanel">
+    <p class="verdict" id="verdict"></p>
+    <pre class="out" id="summary"></pre>
+    <div class="previews" id="previews"></div>
+    <div class="row">
+      <button id="dlimg" class="secondary" type="button">Download the fixed image</button>
+      <button id="report" class="secondary" type="button">Download shareable report (HTML)</button>
+    </div>
+    <p class="fineprint">The report is one self-contained HTML file with the seam scores — save it, or attach it where the texture is discussed. The installable tool also fixes a whole folder of PBR sets at once, with one shared geometry per set.</p>
+  </div>
+
+  <p class="fineprint">
+    The browser fixer runs the same seamproof code as the installable tool —
+    NumPy and Pillow, the same computation; the project's CI runs both over the
+    same textures (single maps, a four-map set, score-only, and a non-image
+    error) and requires the scores to match exactly and the fixed images to
+    match pixel for pixel. Free and open source (MIT) —
+    <a href="https://github.com/RakTikoo/seamproof">the seamproof repository</a>
+    has the full details and the installable version.
+  </p>
+
+  <footer>
+    <p><a href="index.html">seamproof</a> · <a href="make-a-texture-tile-seamlessly.html">Making a texture tile seamlessly</a></p>
+    <p><a href="https://github.com/RakTikoo/seamproof">seamproof by RakTikoo</a> — free and open source (MIT)</p>
+    <p>More free checkers: <a href="https://raktikoo.github.io/fitspeek/check.html">fitspeek header check</a> · <a href="https://raktikoo.github.io/fitslog/check.html">fitslog FITS check</a> · <a href="https://raktikoo.github.io/">all the tools at raktikoo.github.io</a></p>
+  </footer>
+</main>
+
+<script src="https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js"></script>
+<script>
+"use strict";
+let pyodide=null, imgBytes=null, imgName="", lastResult=null, fixedBytes=null, fixedName="";
+const $=(id)=>document.getElementById(id);
+async function init(){
+  pyodide=await loadPyodide({indexURL:"https://cdn.jsdelivr.net/pyodide/v0.27.7/full/"});
+  await pyodide.loadPackage(["numpy","Pillow"]);
+  pyodide.FS.mkdir("/pkg"); pyodide.FS.mkdir("/pkg/seamproof"); pyodide.FS.mkdir("/work"); pyodide.FS.mkdir("/work/out");
+  for(const f of ["__init__.py","__main__.py","cli.py","core.py"]){
+    const r=await fetch("py/seamproof/"+f); if(!r.ok) throw new Error("could not load "+f);
+    pyodide.FS.writeFile("/pkg/seamproof/"+f, await r.text());
+  }
+  pyodide.runPython("import sys; sys.path.insert(0,'/pkg')");
+  $("status").textContent="Fixer ready. It runs the same code as the seamproof tool you can install, here in your browser.";
+  const b=$("run"); b.disabled=false; b.textContent="Measure and fix the seam";
+}
+function esc(s){return String(s).replace(/[&<>"']/g,(c)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function buildArgv(){
+  const a=["fix","/work/"+imgName];
+  if($("scoreonly").checked) a.push("--score-only"); else a.push("--out","/work/out");
+  if($("band").value.trim()) a.push("--band", $("band").value.trim());
+  if($("nodetrend").checked) a.push("--no-detrend");
+  if($("flipny").checked) a.push("--flip-normal-y");
+  return a;
+}
+async function runFix(){
+  if(!imgBytes){ $("status").textContent="Choose an image, or use the sample first."; return; }
+  pyodide.globals.set("inp", imgBytes); pyodide.globals.set("fname", imgName);
+  pyodide.globals.set("argv", buildArgv());
+  const jsonText=pyodide.runPython([
+    "import io, json, os, contextlib",
+    "for _n in os.listdir('/work/out'):",
+    "    os.remove('/work/out/'+_n)",
+    "open('/work/'+fname,'wb').write(bytes(inp.to_py()))",
+    "from seamproof import cli",
+    "_o, _e = io.StringIO(), io.StringIO()",
+    "try:",
+    "    with contextlib.redirect_stdout(_o), contextlib.redirect_stderr(_e):",
+    "        _code = cli.main([str(x) for x in argv.to_py()])",
+    "except SystemExit as _x:",
+    "    _code = _x.code if isinstance(_x.code, int) else 2",
+    "json.dumps({'code': _code, 'stdout': _o.getvalue(), 'stderr': _e.getvalue()})"
+  ].join("\n"));
+  lastResult=JSON.parse(jsonText);
+  fixedBytes=null;
+  if(lastResult.code===0 && !$("scoreonly").checked){
+    try{
+      fixedBytes=pyodide.FS.readFile("/work/out/"+imgName);
+      fixedName=imgName;
+    }catch(e){}
+  }
+  showResult();
+}
+function showResult(){
+  const r=lastResult, panel=$("resultPanel"); panel.classList.remove("hidden");
+  const v=$("verdict");
+  const line=(r.stdout||"").split("\n").filter(l=>l.includes("seam score"))[0]||"";
+  if(r.code===0){
+    const m=line.match(/seam score ([\d.]+) -> ([\d.]+)/);
+    v.textContent = m ? ("SEAM SCORE "+m[1]+" → "+m[2]) : "MEASURED";
+    v.className="verdict valid";
+    $("summary").textContent=r.stdout.trim();
+  }else{
+    v.textContent="NOT FIXED — the run stopped"; v.className="verdict invalid";
+    $("summary").textContent=(r.stderr||"").trim()||(r.stdout||"").trim();
+  }
+  const pv=$("previews"); pv.innerHTML="";
+  if(r.code===0 && imgBytes){
+    const mk=(bytes, cap)=>{
+      const fig=document.createElement("figure");
+      const im=document.createElement("img");
+      im.src=URL.createObjectURL(new Blob([bytes],{type:"image/png"}));
+      im.alt=cap;
+      const fc=document.createElement("figcaption"); fc.textContent=cap;
+      fig.appendChild(im); fig.appendChild(fc); pv.appendChild(fig);
+    };
+    mk(imgBytes, "Before — "+imgName);
+    if(fixedBytes) mk(fixedBytes, "After — the fixed image");
+  }
+  panel.scrollIntoView({behavior:"smooth",block:"nearest"});
+}
+function buildReport(){
+  const when=new Date().toISOString().slice(0,16).replace("T"," ")+" UTC";
+  return "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>seamproof report — "+esc(imgName)+"</title><style>body{font:15px/1.55 -apple-system,'Segoe UI',Roboto,sans-serif;color:#1c2733;max-width:880px;margin:0 auto;padding:28px 18px}pre{white-space:pre-wrap;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;background:#f6f8fa;border:1px solid #d4dde4;border-radius:8px;padding:10px}footer{margin-top:2rem;color:#5a6a78;font-size:.9rem}</style></head><body>"
+    +"<h1>seamproof report</h1><p>Checked "+esc(imgName)+" on "+esc(when)+", in the browser — nothing was uploaded.</p><pre>"+esc((lastResult.stdout||"").trim())+"</pre>"
+    +"<footer><p>Checked by <a href=\"https://raktikoo.github.io/tools/seamproof/\">seamproof</a> · <a href=\"https://github.com/RakTikoo/seamproof\">seamproof by RakTikoo</a> — free and open source (MIT)</p></footer></body></html>";
+}
+function setImage(name, bytes){
+  imgName=name; imgBytes=bytes;
+  $("chosen").textContent="Chosen: "+name+" ("+bytes.length+" bytes). Press “Measure and fix the seam”.";
+}
+$("run").addEventListener("click", runFix);
+$("sample").addEventListener("click", async ()=>{
+  const r=await fetch("sample-rock_albedo.png"); if(!r.ok){ $("status").textContent="The sample could not be loaded."; return; }
+  setImage("rock_albedo.png", new Uint8Array(await r.arrayBuffer()));
+  if(pyodide) runFix();
+});
+$("file").addEventListener("change", async (ev)=>{ const f=ev.target.files[0]; if(f) setImage(f.name, new Uint8Array(await f.arrayBuffer())); });
+const dropPanel=$("dropPanel");
+["dragenter","dragover"].forEach(t=>dropPanel.addEventListener(t,(ev)=>{ ev.preventDefault(); dropPanel.classList.add("dragging"); }));
+["dragleave","drop"].forEach(t=>dropPanel.addEventListener(t,(ev)=>{ ev.preventDefault(); dropPanel.classList.remove("dragging"); }));
+dropPanel.addEventListener("drop", async (ev)=>{ const f=ev.dataTransfer&&ev.dataTransfer.files&&ev.dataTransfer.files[0]; if(f) setImage(f.name, new Uint8Array(await f.arrayBuffer())); });
+$("dlimg").addEventListener("click", ()=>{ if(!fixedBytes) return; const blob=new Blob([fixedBytes],{type:"image/png"}); const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=fixedName; a.click(); URL.revokeObjectURL(a.href); });
+$("report").addEventListener("click", ()=>{ if(!lastResult||lastResult.code!==0) return; const blob=new Blob([buildReport()],{type:"text/html"}); const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="seamproof-report-"+imgName.replace(/\.[^.]+$/,"")+".html"; a.click(); URL.revokeObjectURL(a.href); });
+init().catch((err)=>{ $("status").textContent="The fixer could not be loaded ("+err.message+"). Check your connection and reload the page."; });
+</script>
+</body>
+</html>
