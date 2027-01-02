@@ -14,6 +14,8 @@ Game engines repeat textures but never repair them. The usual workflow is Photos
 
 ![Ground texture tiled 3x3, before and after](examples/demo_compare.png)
 
+**Web page:** https://raktikoo.github.io/tools/seamproof/
+
 ## Install
 
 ```console
